@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Ball Racer - Space Edition</title>
+    <style>
+        body { margin: 0; padding: 0; background: #050510; overflow: hidden; font-family: 'Segoe UI', sans-serif; user-select: none; }
+        
+        /* Game Container */
+        #game-container { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 1; }
+
+        /* UI Layer */
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; pointer-events: none; }
+        
+        /* Top Bar Elements (Score, Lives, Menu Btn) */
+        #top-bar {
+            position: absolute; top: 20px; left: 0; width: 100%;
+            display: flex; justify-content: space-between; align-items: flex-start; padding: 0 40px; box-sizing: border-box;
+            color: white; text-shadow: 0 0 10px #00ccff; font-weight: bold;
+        }
+        .top-right-group { display: flex; gap: 20px; align-items: center; pointer-events: auto; }
+        .stat-box { background: rgba(0,0,0,0.6); padding: 15px 30px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); font-size: 28px; }
+        #score-display { color: #ffeb3b; }
+        #lives { color: #ff3333; letter-spacing: 5px; }
+
+        /* In-game Main Menu Button */
+        #ingame-menu-btn {
+            padding: 15px 25px; font-size: 20px; border: none; background: rgba(0, 204, 255, 0.3);
+            color: #fff; cursor: pointer; border-radius: 8px; font-weight: bold; border: 1px solid rgba(0, 204, 255, 0.5);
+            transition: background 0.2s;
+        }
+        #ingame-menu-btn:hover { background: rgba(0, 204, 255, 0.7); }
+
+
+        /* Speedometer (Bottom Left) */
+        #speed-box {
+            position: absolute; bottom: 20px; left: 20px;
+            background: rgba(0,0,0,0.6); padding: 10px 20px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2);
+            color: #00ffcc; font-size: 24px; font-weight: bold;
+        }
+
+        /* Hit Message */
+        #flash-message {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 100px; font-weight: 900; color: #ff0000;
+            text-shadow: 0 0 20px #fff; opacity: 0; transition: opacity 0.2s;
+            z-index: 15; pointer-events: none; text-transform: uppercase;
+        }
+        .message-anim { animation: popFade 1s forwards; }
+        @keyframes popFade {
+            0% { transform: translate(-50%, -50%) scale(0.5); opacity: 0; }
+            20% { transform: translate(-50%, -50%) scale(1.2); opacity: 1; }
+            100% { transform: translate(-50%, -50%) scale(1.0); opacity: 0; }
+        }
+
+        /* Webcam Debug */
+        #webcam-container {
+            position: absolute; bottom: 20px; right: 20px; width: 160px; height: 120px;
+            border: 2px solid #00ffcc; border-radius: 8px; overflow: hidden; opacity: 0.8; background: #000;
+        }
+        #inputVideo { width: 100%; height: 100%; transform: scaleX(-1); opacity: 0.4; }
+        #overlayCanvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; transform: scaleX(-1); }
+
+        /* Overlay Screens */
+        .overlay-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85); backdrop-filter: blur(8px);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            color: white; pointer-events: auto; z-index: 100;
+        }
+        
+        #landing-page { background: radial-gradient(circle, #222 0%, #000 100%); }
+        h1 { font-size: 60px; margin: 0 0 10px 0; color: #00ccff; text-transform: uppercase; text-shadow: 0 0 20px #00ccff; }
+        h2 { font-size: 24px; color: #aaa; margin-bottom: 40px; font-weight: normal; }
+        
+        .instructions { 
+            background: rgba(255,255,255,0.1); padding: 20px; border-radius: 10px; 
+            text-align: center; margin-bottom: 30px; border: 1px solid #444;
+        }
+        .instructions p { font-size: 18px; margin: 5px 0; color: #ddd; }
+        .highlight { color: #ffeb3b; font-weight: bold; }
+
+        .main-btn {
+            padding: 20px 60px; font-size: 28px; border: none; background: linear-gradient(45deg, #00ccff, #0099cc); 
+            color: #000; cursor: pointer; border-radius: 50px; font-weight: bold; margin-top: 20px;
+            box-shadow: 0 0 25px rgba(0, 204, 255, 0.4); transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .main-btn:hover { transform: scale(1.05); box-shadow: 0 0 40px rgba(0, 204, 255, 0.8); color: white; }
+
+        #game-over-screen { display: none; }
+        #game-over-title { color: #ff3333; text-shadow: 0 0 20px red; font-size: 80px; }
+
+        #loading-text { margin-top: 10px; color: #666; font-size: 14px; }
+    </style>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/holistic/holistic.js" crossorigin="anonymous"></script>
+</head>
+<body>
+
+<div id="game-container"></div>
+
+<div id="ui-layer">
+    <div id="top-bar">
+        <div class="stat-box" style="pointer-events: auto">SCORE: <span id="score">0</span></div>
+        <div class="top-right-group">
+            <div class="stat-box"><span id="lives">❤️❤️❤️</span></div>
+            <button id="ingame-menu-btn" onclick="goToMainMenu()">MAIN MENU</button>
+        </div>
+    </div>
+    <div id="speed-box">SPEED: <span id="speed-val">0</span> KM/H</div>
+    <div id="flash-message">HIT!</div>
+
+    <div id="webcam-container">
+        <video id="inputVideo" playsinline></video>
+        <canvas id="overlayCanvas"></canvas>
+    </div>
+</div>
+
+<div id="landing-page" class="overlay-screen">
+    <h1>Ball Racer</h1>
+    <h2>by Aamod</h2>
+    
+    <div class="instructions">
+        <p>Tilt Head <span class="highlight">Left/Right</span> to Steer</p>
+        <p>Show <span class="highlight">Open Hand 🖐️</span> to Accelerate</p>
+        <p>Avoid Cubes & Stay on the Road!</p>
+    </div>
+
+    <button id="start-btn" class="main-btn" onclick="startGame()" disabled>LOADING AI...</button>
+    <div id="loading-text">Please allow camera access</div>
+</div>
+
+<div id="game-over-screen" class="overlay-screen">
+    <h1 id="game-over-title">Game Over</h1>
+    <p style="font-size:30px">Final Score: <span id="final-score">0</span></p>
+    <button class="main-btn" onclick="restartGame()">TRY AGAIN</button>
+    <button class="main-btn" style="background: #555; margin-top:10px; font-size: 20px; padding: 15px 40px;" onclick="goToMainMenu()">MAIN MENU</button>
+</div>
+
+<script>
+    // --- CONFIGURATION ---
+    const MAX_SPEED = 140; 
+    const ACCELERATION = 0.8;
+    const FRICTION = 0.5;
+    const STEER_SENSITIVITY = 2.0;
+    const ROAD_WIDTH = 50;
+    const SPAWN_DISTANCE = -500;
+    const PHYSICS_STEPS = 5; 
+    
+    // --- STATE MANAGEMENT ---
+    let gameState = "MENU";
+    let score = 0;
+    let lives = 3;
+    let scoreAccumulator = 0;
+    let aiReady = false;
+
+    // Player Physics
+    let speed = 0;
+    let playerX = 0; 
+    let playerY = 1.2;
+    let fallVelocity = 0;
+
+    // AI Inputs
+    let inputSteer = 0;
+    let inputThrottle = false;
+
+    // Three.js Globals
+    let scene, camera, renderer;
+    let playerMesh, roadMesh, moonMesh;
+    // Object Arrays
+    let obstacles = []; 
+    let clouds = [];
+    let spaceObjects = []; // Planets and Asteroids
+    
+    // --- INIT THREE.JS ---
+    function init3D() {
+        scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x050510, 0.0025);
+
+        camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 10, 20);
+        camera.lookAt(0, 0, -20);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        document.getElementById('game-container').appendChild(renderer.domElement);
+
+        // Lights
+        const ambient = new THREE.AmbientLight(0x404060, 0.6);
+        scene.add(ambient);
+
+        // Sun/Moon Light
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
+        dirLight.position.set(100, 100, -100);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
+
+        createEnvironment();
+    }
+
+    function createEnvironment() {
+        // 1. Stars
+        const starGeo = new THREE.BufferGeometry();
+        const starCount = 3000;
+        const posArray = new Float32Array(starCount * 3);
+        for(let i=0; i<starCount*3; i++) {
+            posArray[i] = (Math.random() - 0.5) * 2000;
+            if(i%3===1) posArray[i] = Math.abs(posArray[i]) * 0.5 + 50; // Keep stars mostly above horizon
+        }
+        starGeo.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+        const starMat = new THREE.PointsMaterial({color: 0xffffff, size: 1.0, transparent:true, opacity:0.8});
+        const stars = new THREE.Points(starGeo, starMat);
+        scene.add(stars);
+
+        // 2. Moon (Top Right)
+        const moonGeo = new THREE.SphereGeometry(30, 32, 32);
+        const moonMat = new THREE.MeshBasicMaterial({ color: 0xffffdd }); 
+        moonMesh = new THREE.Mesh(moonGeo, moonMat);
+        // Position changed to top right
+        moonMesh.position.set(200, 250, -600);
+        scene.add(moonMesh);
+
+        // 3. Player
+        const ballGeo = new THREE.SphereGeometry(1.2, 32, 32);
+        const ballMat = new THREE.MeshStandardMaterial({ color: 0x00ccff, metalness: 0.8, roughness: 0.1 });
+        playerMesh = new THREE.Mesh(ballGeo, ballMat);
+        playerMesh.position.y = playerY;
+        playerMesh.castShadow = true;
+        scene.add(playerMesh);
+
+        // 4. Marble Road
+        const canvas = document.createElement('canvas');
+        canvas.width = 512; canvas.height = 512;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#eeeeee'; ctx.fillRect(0,0,512,512);
+        ctx.strokeStyle = '#cccccc'; ctx.lineWidth = 2;
+        for(let y=0; y<512; y+=128) {
+            for(let x=0; x<512; x+=128) {
+                ctx.strokeRect(x, y, 128, 128);
+                if(Math.random() > 0.5) {
+                    ctx.fillStyle = 'rgba(0,0,0,0.03)'; ctx.fillRect(x+10, y+10, 50, 50);
+                }
+            }
+        }
+        const roadTex = new THREE.CanvasTexture(canvas);
+        roadTex.wrapS = THREE.RepeatWrapping; roadTex.wrapT = THREE.RepeatWrapping;
+        roadTex.repeat.set(4, 20);
+        const roadGeo = new THREE.PlaneGeometry(ROAD_WIDTH, 1000);
+        const roadMat = new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.2, metalness: 0.1 });
+        roadMesh = new THREE.Mesh(roadGeo, roadMat);
+        roadMesh.rotation.x = -Math.PI / 2; roadMesh.position.z = -400;
+        roadMesh.receiveShadow = true;
+        scene.add(roadMesh);
+    }
+
+    // --- ENVIRONMENTAL OBJECTS CLASSES ---
+    
+    // Brighter Clouds
+    class Cloud {
+        constructor(zPos) {
+            this.mesh = new THREE.Group();
+            const puffs = 4 + Math.floor(Math.random()*4);
+            const geo = new THREE.SphereGeometry(5, 8, 8);
+            // Changed color to be brighter gray/white
+            const mat = new THREE.MeshLambertMaterial({ color: 0xddddff, transparent: true, opacity: 0.7 });
+            
+            for(let i=0; i<puffs; i++) {
+                const puff = new THREE.Mesh(geo, mat);
+                puff.position.set((Math.random()-0.5)*10, (Math.random()-0.5)*4, (Math.random()-0.5)*10);
+                this.mesh.add(puff);
+            }
+            const side = Math.random() > 0.5 ? 1 : -1;
+            this.mesh.position.set(side * (ROAD_WIDTH*1.5 + Math.random()*50), 15 + Math.random()*20, zPos);
+            scene.add(this.mesh);
+        }
+        update(dt, playerSpeed) { this.mesh.position.z += playerSpeed * dt; }
+        remove() { scene.remove(this.mesh); }
+    }
+
+    // Planets (some with rings)
+    class Planet {
+        constructor(zPos) {
+            this.mesh = new THREE.Group();
+            const size = 10 + Math.random() * 20;
+            // Random Planet Color type
+            let colorStr = Math.random() > 0.5 ? 0xffaa88 : (Math.random() > 0.5 ? 0x88aaff : 0xccbb99);
+            const geo = new THREE.SphereGeometry(size, 16, 16);
+            const mat = new THREE.MeshLambertMaterial({ color: colorStr });
+            const planetBody = new THREE.Mesh(geo, mat);
+            this.mesh.add(planetBody);
+
+            // Chance for rings (Saturn/Uranus style)
+            if(Math.random() > 0.6) {
+                const ringGeo = new THREE.TorusGeometry(size * 1.5, size * 0.2, 2, 32);
+                const ringMat = new THREE.MeshLambertMaterial({ color: 0x998877, transparent:true, opacity:0.8 });
+                const ring = new THREE.Mesh(ringGeo, ringMat);
+                ring.rotation.x = Math.PI / 2;
+                ring.rotation.y = Math.random() * 0.5;
+                this.mesh.add(ring);
+            }
+
+            const side = Math.random() > 0.5 ? 1 : -1;
+            // Far out to the side
+            this.mesh.position.set(side * (150 + Math.random()*200), 50 + Math.random()*100, zPos);
+            scene.add(this.mesh);
+        }
+        update(dt, playerSpeed) { this.mesh.position.z += playerSpeed * dt * 0.8; /* Move slightly slower */ }
+        remove() { scene.remove(this.mesh); }
+    }
+
+    // Asteroids
+    class Asteroid {
+        constructor(zPos) {
+            const size = 2 + Math.random() * 5;
+            // Low poly rocky shape
+            const geo = new THREE.IcosahedronGeometry(size, 0);
+            const mat = new THREE.MeshLambertMaterial({ color: 0x777777, flatShading: true });
+            this.mesh = new THREE.Mesh(geo, mat);
+            
+            const side = Math.random() > 0.5 ? 1 : -1;
+            this.mesh.position.set(side * (ROAD_WIDTH*1.2 + Math.random()*80), 10 + Math.random()*40, zPos);
+            
+            this.rotSpeed = { x: Math.random()-0.5, y: Math.random()-0.5 };
+            scene.add(this.mesh);
+        }
+        update(dt, playerSpeed) { 
+            this.mesh.position.z += playerSpeed * dt; 
+            this.mesh.rotation.x += this.rotSpeed.x * dt;
+            this.mesh.rotation.y += this.rotSpeed.y * dt;
+        }
+        remove() { scene.remove(this.mesh); this.mesh.geometry.dispose(); }
+    }
+
+
+    // --- GAMEPLAY OBSTACLES ---
+    class PhysicsCube {
+        constructor(zPos, difficultyMultiplier) {
+            const baseSize = 4;
+            this.width = baseSize * difficultyMultiplier;
+            this.height = baseSize * difficultyMultiplier;
+            this.depth = baseSize * difficultyMultiplier;
+            
+            const geo = new THREE.BoxGeometry(this.width, this.height, this.depth);
+            const hue = Math.max(0, 0.6 - (difficultyMultiplier * 0.1)); 
+            const color = new THREE.Color().setHSL(hue, 1.0, 0.5);
+            
+            const mat = new THREE.MeshStandardMaterial({ color: color, roughness: 0.4 });
+            this.mesh = new THREE.Mesh(geo, mat);
+            
+            const limit = (ROAD_WIDTH/2) - (this.width/2);
+            const xPos = (Math.random() * (limit*2)) - limit;
+            
+            this.mesh.position.set(xPos, this.height/2, zPos);
+            this.mesh.castShadow = true;
+            this.mesh.receiveShadow = true;
+            scene.add(this.mesh);
+
+            this.active = true;
+            this.isFlying = false;
+            this.velocity = new THREE.Vector3(0, 0, 0);
+            this.rotVel = new THREE.Vector3(0, 0, 0);
+        }
+
+        update(dt, playerSpeed) {
+            if (!this.isFlying) {
+                this.mesh.position.z += playerSpeed * dt;
+            } else {
+                this.velocity.y -= 40 * dt; 
+                this.mesh.position.add(this.velocity.clone().multiplyScalar(dt));
+                this.mesh.rotation.x += this.rotVel.x * dt;
+                this.mesh.rotation.y += this.rotVel.y * dt;
+                if (this.mesh.position.y < this.height/2) {
+                    this.mesh.position.y = this.height/2;
+                    this.velocity.y *= -0.5;
+                }
+                this.mesh.position.z += playerSpeed * dt;
+            }
+        }
+        remove() { scene.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh.material.dispose(); }
+    }
+
+    function spawnObstacle() {
+        let multiplier = 1 + Math.floor(score / 100);
+        if (multiplier > 5) multiplier = 5;
+        obstacles.push(new PhysicsCube(SPAWN_DISTANCE, multiplier));
+    }
+
+    // --- GAME LOOP ---
+
+    let lastTime = 0;
+    let spawnTimer = 0;
+    let cloudTimer = 0;
+    let planetTimer = 0;
+    let asteroidTimer = 0;
+
+    function gameLoop(time) {
+        requestAnimationFrame(gameLoop);
+        const dt = Math.min((time - lastTime) / 1000, 0.1);
+        lastTime = time;
+
+        if (gameState === "PLAYING") {
+            // Scoring
+            if (inputThrottle && speed > 10) {
+                scoreAccumulator += dt * 10;
+                if(scoreAccumulator >= 1) {
+                    score += Math.floor(scoreAccumulator);
+                    scoreAccumulator = 0;
+                    document.getElementById('score').innerText = score;
+                }
+            }
+
+            // Physics
+            if (inputThrottle) speed += ACCELERATION; else speed -= FRICTION;
+            speed = Math.max(0, Math.min(speed, MAX_SPEED));
+
+            if (speed > 0) { playerX += inputSteer * dt * (speed > 20 ? 1 : 0); }
+
+            const maxWorldX = ROAD_WIDTH / 2;
+            let currentWorldX = playerX * (maxWorldX - 2);
+            
+            if (Math.abs(currentWorldX) > maxWorldX) {
+                gameState = "FALLING"; fallVelocity = 0;
+            } else {
+                playerMesh.position.x = currentWorldX;
+                playerMesh.rotation.x -= speed * dt * 0.2;
+            }
+            roadMesh.material.map.offset.y -= speed * dt * 0.01;
+
+            // Spawning Gameplay Objects
+            spawnTimer -= speed * dt;
+            if (spawnTimer <= 0 && speed > 10) {
+                spawnObstacle(); spawnTimer = 40 + Math.random() * 40; 
+            }
+            
+            // Spawning Environment Objects
+            cloudTimer -= speed * dt;
+            if (cloudTimer <= 0) { clouds.push(new Cloud(SPAWN_DISTANCE)); cloudTimer = 100 + Math.random() * 200; }
+
+            planetTimer -= speed * dt;
+            if (planetTimer <= 0) { spaceObjects.push(new Planet(SPAWN_DISTANCE * 1.5)); planetTimer = 500 + Math.random() * 800; }
+
+            asteroidTimer -= speed * dt;
+            if (asteroidTimer <= 0) { spaceObjects.push(new Asteroid(SPAWN_DISTANCE)); asteroidTimer = 50 + Math.random() * 100; }
+
+
+            updateObstacles(dt);
+            updateEnvironment(dt);
+
+        } else if (gameState === "FALLING") {
+            fallVelocity -= 30 * dt;
+            playerMesh.position.y += fallVelocity * dt;
+            playerMesh.position.z -= speed * dt;
+            if (playerMesh.position.y < -50) {
+                lives = 0; updateLivesUI(); showFlashMessage("FELL OFF!"); endGame();
+            }
+        }
+
+        document.getElementById('speed-val').innerText = Math.floor(speed);
+        renderer.render(scene, camera);
+    }
+
+    function updateObstacles(dt) {
+        const steps = PHYSICS_STEPS;
+        for(let s=0; s<steps; s++) {
+            obstacles.forEach(obs => {
+                if (obs.active && !obs.isFlying) {
+                    const r = 1.2; 
+                    if (Math.abs(playerMesh.position.z - obs.mesh.position.z) < (r + obs.depth/2) &&
+                        Math.abs(playerMesh.position.x - obs.mesh.position.x) < (r + obs.width/2)) {
+                        handleCollision(obs);
+                    }
+                }
+            });
+        }
+        for (let i = obstacles.length - 1; i >= 0; i--) {
+            obstacles[i].update(dt, speed);
+            if (obstacles[i].mesh.position.z > 20) { obstacles[i].remove(); obstacles.splice(i, 1); }
+        }
+    }
+
+    function updateEnvironment(dt) {
+        for (let i = clouds.length - 1; i >= 0; i--) {
+            clouds[i].update(dt, speed);
+            if (clouds[i].mesh.position.z > 50) { clouds[i].remove(); clouds.splice(i, 1); }
+        }
+        for (let i = spaceObjects.length - 1; i >= 0; i--) {
+            spaceObjects[i].update(dt, speed);
+            if (spaceObjects[i].mesh.position.z > 100) { spaceObjects[i].remove(); spaceObjects.splice(i, 1); }
+        }
+    }
+
+    function handleCollision(obs) {
+        obs.active = false; obs.isFlying = true;
+        obs.velocity.set((Math.random()-0.5)*30, 40, 50);
+        obs.rotVel.set(Math.random()*10, Math.random()*10, 0);
+        lives--; updateLivesUI(); speed *= 0.2;
+        camera.position.y += 1; setTimeout(() => camera.position.y -= 1, 100);
+        if (lives > 0) { showFlashMessage("HIT!"); } else { showFlashMessage("CRASHED!"); endGame(); }
+    }
+
+    // --- UI & FLOW FUNCTIONS ---
+    function updateLivesUI() {
+        let h = ""; for(let i=0; i<Math.max(0, lives); i++) h += "❤️";
+        document.getElementById('lives').innerText = h;
+    }
+
+    function showFlashMessage(text) {
+        const el = document.getElementById('flash-message');
+        el.innerText = text; el.classList.remove('message-anim');
+        void el.offsetWidth; el.classList.add('message-anim');
+    }
+
+    function resetGameEnvironment() {
+        obstacles.forEach(o => o.remove()); obstacles = [];
+        clouds.forEach(c => c.remove()); clouds = [];
+        spaceObjects.forEach(s => s.remove()); spaceObjects = [];
+        score = 0; lives = 3; speed = 0; playerX = 0;
+        playerMesh.position.set(0, 1.2, 0); playerMesh.rotation.set(0,0,0);
+        updateLivesUI();
+        document.getElementById('score').innerText = "0";
+        // Reset Timers so things spawn fresh
+        cloudTimer = 0; planetTimer = 0; asteroidTimer = 0; spawnTimer = 0;
+    }
+
+    window.startGame = function() {
+        document.getElementById('landing-page').style.display = 'none';
+        resetGameEnvironment();
+        gameState = "PLAYING";
+    }
+
+    window.restartGame = function() {
+        document.getElementById('game-over-screen').style.display = 'none';
+        resetGameEnvironment();
+        gameState = "PLAYING";
+    }
+
+    window.goToMainMenu = function() {
+        document.getElementById('game-over-screen').style.display = 'none';
+        document.getElementById('landing-page').style.display = 'flex';
+        gameState = "MENU";
+        resetGameEnvironment();
+    }
+
+    function endGame() {
+        gameState = "GAMEOVER";
+        document.getElementById('final-score').innerText = score;
+        setTimeout(() => { document.getElementById('game-over-screen').style.display = 'flex'; }, 1000);
+    }
+
+    // --- AI SETUP ---
+    const videoElement = document.getElementById('inputVideo');
+    const overlayCanvas = document.getElementById('overlayCanvas');
+    const overlayCtx = overlayCanvas.getContext('2d');
+
+    function onResults(results) {
+        if(!aiReady && results.poseLandmarks) {
+            aiReady = true;
+            const btn = document.getElementById('start-btn');
+            btn.innerText = "START GAME"; btn.disabled = false;
+            document.getElementById('loading-text').innerText = "AI Ready! Position yourself in frame.";
+        }
+
+        overlayCanvas.width = videoElement.videoWidth;
+        overlayCanvas.height = videoElement.videoHeight;
+        overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+
+        if (results.poseLandmarks) {
+            const nose = results.poseLandmarks[0];
+            let deviation = (1.0 - nose.x) - 0.5; 
+            if (Math.abs(deviation) < 0.05) deviation = 0;
+            inputSteer = deviation * STEER_SENSITIVITY * 3;
+            overlayCtx.fillStyle = "red"; overlayCtx.beginPath();
+            overlayCtx.arc(nose.x * overlayCanvas.width, nose.y * overlayCanvas.height, 8, 0, 2*Math.PI); overlayCtx.fill();
+        }
+
+        let isHandOpen = false;
+        function checkHand(landmarks) {
+            if (!landmarks) return false;
+            const wrist = landmarks[0]; const iTip = landmarks[8]; const pTip = landmarks[20];
+            const d1 = Math.hypot(iTip.x - wrist.x, iTip.y - wrist.y);
+            const d2 = Math.hypot(pTip.x - wrist.x, pTip.y - wrist.y);
+            return (d1 > 0.15 && d2 > 0.15); 
+        }
+        if (checkHand(results.leftHandLandmarks) || checkHand(results.rightHandLandmarks)) isHandOpen = true;
+        inputThrottle = isHandOpen;
+        
+        if(inputThrottle) {
+             overlayCtx.strokeStyle = "#00ff00"; overlayCtx.lineWidth = 5;
+             overlayCtx.strokeRect(5,5,overlayCanvas.width-10, overlayCanvas.height-10);
+        }
+    }
+
+    const holistic = new Holistic({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/holistic/${file}`});
+    holistic.setOptions({ modelComplexity: 0, smoothLandmarks: true });
+    holistic.onResults(onResults);
+
+    const cam = new Camera(videoElement, {
+        onFrame: async () => { await holistic.send({image: videoElement}); },
+        width: 320, height: 240
+    });
+
+    init3D();
+    cam.start();
+    gameLoop(0);
+
+</script>
+</body>
+</html>
